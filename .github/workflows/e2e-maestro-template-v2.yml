@@ -36,6 +36,10 @@ on:
         description: "The commit under test, a full 40-character SHA"
         type: string
         required: true
+      fork:
+        description: "The commit under test is from a fork. Its workers run the control plane (actions, scripts, setup, seed, dependencies) from this workflow's commit and save no caches."
+        type: boolean
+        default: false
       pr_number:
         description: "The pull request the commit belongs to; empty for none"
         type: string
@@ -315,13 +319,70 @@ jobs:
           ref: ${{ inputs.commit_sha }}
           persist-credentials: false
 
-      # This run's commit, not the commit under test, as in the Detox v2 templates.
+      # This run's commit, not the commit under test, as in the Detox v2 templates. Besides the actions it holds the
+      # Maestro control plane a fork run takes from here (ci/use-trusted-maestro).
       - name: ci/e2e-test-stack-actions
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
           path: .e2e-test-stack-actions
-          sparse-checkout: .github/actions
+          sparse-checkout: |
+            /.github/actions/
+            /detox/package.json
+            /detox/package-lock.json
+            /detox/tsconfig.json
+            /detox/create_android_emulator.sh
+            /detox/android_emulator/
+            /detox/provision/
+            /detox/scripts/
+            /detox/shared/
+            /detox/utils/
+            /detox/maestro/package.json
+            /detox/maestro/package-lock.json
+            /detox/maestro/tsconfig.json
+            /detox/maestro/maestro-version.json
+            /detox/maestro/config/
+            /detox/maestro/lib/
+            /detox/maestro/preflight/
+            /detox/maestro/scripts/
+            /detox/maestro/setup/
+            /detox/maestro/fixtures/seed.ts
+            /detox/maestro/fixtures/license.ts
+          sparse-checkout-cone-mode: false
           persist-credentials: false
+
+      # A fork's commit is the flows and what they read, and nothing else that runs here. Everything this job runs with
+      # the server's admin or the runner's credentials comes from this run's commit instead: the local actions, the
+      # scripts, the server setup and seed, the dependency lists, and the Maestro pin. The flows, their subflows and
+      # the fixtures they load stay the fork's: Maestro runs them against the worker's own throwaway server. A path
+      # that is a symlink in the fork's tree is removed before it is replaced, so a copy never lands elsewhere.
+      - name: ci/use-trusted-maestro
+        if: inputs.fork == true
+        run: |
+          set -euo pipefail
+          trusted=.e2e-test-stack-actions
+          if [ -L .github ]; then rm .github; fi
+          rm -rf .github/actions
+          mkdir -p .github
+          cp -R "${trusted}/.github/actions" .github/actions
+          paths=(
+            detox/package.json detox/package-lock.json detox/tsconfig.json
+            detox/create_android_emulator.sh detox/android_emulator detox/provision detox/scripts detox/shared detox/utils
+            detox/maestro/package.json detox/maestro/package-lock.json detox/maestro/tsconfig.json
+            detox/maestro/maestro-version.json detox/maestro/config detox/maestro/lib detox/maestro/preflight
+            detox/maestro/scripts detox/maestro/setup detox/maestro/fixtures/seed.ts detox/maestro/fixtures/license.ts
+          )
+          for path in "${paths[@]}"; do
+            [ -e "${trusted}/${path}" ] || { echo "::error::${path} is missing from this run's commit"; exit 1; }
+            parent=""
+            for part in $(dirname "$path" | tr '/' ' '); do
+              parent="${parent:+${parent}/}${part}"
+              if [ -L "$parent" ]; then rm "$parent"; fi
+            done
+            mkdir -p "$(dirname "$path")"
+            rm -rf "$path"
+            cp -R "${trusted}/${path}" "$path"
+          done
+          echo "==> Took ${#paths[@]} control-plane paths from this run's commit"
 
       # This worker's server as SITE_1, with its admin, and E2E_PIPELINE=v2. Leaves Node 26 set up;
       # prepare-node-deps then switches to the specs' version.
@@ -335,20 +396,32 @@ jobs:
 
       - name: ci/prepare-node-deps
         uses: ./.github/actions/prepare-node-deps
+        with:
+          save-cache: ${{ inputs.fork != true }}
 
       - name: Install Detox Dependencies
         run: cd detox && npm ci --prefer-offline --no-audit --no-fund
 
+      # A fork run restores caches and never saves them, so its files never reach the branch's shared cache.
       - name: Cache Maestro
         id: maestro-cache
+        if: inputs.fork != true
         uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
         with:
           path: ~/.maestro
           # The commit under test's pinned version, so a cache warmed by another pin is never reused.
           key: maestro-${{ hashFiles('detox/maestro/maestro-version.json') }}-macos
 
+      - name: Restore Maestro
+        id: maestro-restore
+        if: inputs.fork == true
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: ~/.maestro
+          key: maestro-${{ hashFiles('detox/maestro/maestro-version.json') }}-macos
+
       - name: Install Maestro CLI
-        if: steps.maestro-cache.outputs.cache-hit != 'true'
+        if: steps.maestro-cache.outputs.cache-hit != 'true' && steps.maestro-restore.outputs.cache-hit != 'true'
         run: |
           MAESTRO_VERSION=$(jq -r .version detox/maestro/maestro-version.json)
           MAESTRO_COMMIT=$(jq -r .commit detox/maestro/maestro-version.json)
@@ -741,13 +814,70 @@ jobs:
           ref: ${{ inputs.commit_sha }}
           persist-credentials: false
 
-      # This run's commit, not the commit under test, as in the Detox v2 templates.
+      # This run's commit, not the commit under test, as in the Detox v2 templates. Besides the actions it holds the
+      # Maestro control plane a fork run takes from here (ci/use-trusted-maestro).
       - name: ci/e2e-test-stack-actions
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
           path: .e2e-test-stack-actions
-          sparse-checkout: .github/actions
+          sparse-checkout: |
+            /.github/actions/
+            /detox/package.json
+            /detox/package-lock.json
+            /detox/tsconfig.json
+            /detox/create_android_emulator.sh
+            /detox/android_emulator/
+            /detox/provision/
+            /detox/scripts/
+            /detox/shared/
+            /detox/utils/
+            /detox/maestro/package.json
+            /detox/maestro/package-lock.json
+            /detox/maestro/tsconfig.json
+            /detox/maestro/maestro-version.json
+            /detox/maestro/config/
+            /detox/maestro/lib/
+            /detox/maestro/preflight/
+            /detox/maestro/scripts/
+            /detox/maestro/setup/
+            /detox/maestro/fixtures/seed.ts
+            /detox/maestro/fixtures/license.ts
+          sparse-checkout-cone-mode: false
           persist-credentials: false
+
+      # A fork's commit is the flows and what they read, and nothing else that runs here. Everything this job runs with
+      # the server's admin or the runner's credentials comes from this run's commit instead: the local actions, the
+      # scripts, the server setup and seed, the dependency lists, and the Maestro pin. The flows, their subflows and
+      # the fixtures they load stay the fork's: Maestro runs them against the worker's own throwaway server. A path
+      # that is a symlink in the fork's tree is removed before it is replaced, so a copy never lands elsewhere.
+      - name: ci/use-trusted-maestro
+        if: inputs.fork == true
+        run: |
+          set -euo pipefail
+          trusted=.e2e-test-stack-actions
+          if [ -L .github ]; then rm .github; fi
+          rm -rf .github/actions
+          mkdir -p .github
+          cp -R "${trusted}/.github/actions" .github/actions
+          paths=(
+            detox/package.json detox/package-lock.json detox/tsconfig.json
+            detox/create_android_emulator.sh detox/android_emulator detox/provision detox/scripts detox/shared detox/utils
+            detox/maestro/package.json detox/maestro/package-lock.json detox/maestro/tsconfig.json
+            detox/maestro/maestro-version.json detox/maestro/config detox/maestro/lib detox/maestro/preflight
+            detox/maestro/scripts detox/maestro/setup detox/maestro/fixtures/seed.ts detox/maestro/fixtures/license.ts
+          )
+          for path in "${paths[@]}"; do
+            [ -e "${trusted}/${path}" ] || { echo "::error::${path} is missing from this run's commit"; exit 1; }
+            parent=""
+            for part in $(dirname "$path" | tr '/' ' '); do
+              parent="${parent:+${parent}/}${part}"
+              if [ -L "$parent" ]; then rm "$parent"; fi
+            done
+            mkdir -p "$(dirname "$path")"
+            rm -rf "$path"
+            cp -R "${trusted}/${path}" "$path"
+          done
+          echo "==> Took ${#paths[@]} control-plane paths from this run's commit"
 
       # This worker's server as SITE_1, with its admin, and E2E_PIPELINE=v2. Leaves Node 26 set up;
       # prepare-node-deps then switches to the specs' version.
@@ -771,20 +901,32 @@ jobs:
 
       - name: ci/prepare-node-deps
         uses: ./.github/actions/prepare-node-deps
+        with:
+          save-cache: ${{ inputs.fork != true }}
 
       - name: Install Detox Dependencies
         run: cd detox && npm ci --prefer-offline --no-audit --no-fund
 
+      # A fork run restores caches and never saves them, so its files never reach the branch's shared cache.
       - name: Cache Maestro
         id: maestro-cache
+        if: inputs.fork != true
         uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
         with:
           path: ~/.maestro
           # The commit under test's pinned version, so a cache warmed by another pin is never reused.
           key: maestro-${{ hashFiles('detox/maestro/maestro-version.json') }}-linux
 
+      - name: Restore Maestro
+        id: maestro-restore
+        if: inputs.fork == true
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: ~/.maestro
+          key: maestro-${{ hashFiles('detox/maestro/maestro-version.json') }}-linux
+
       - name: Install Maestro CLI
-        if: steps.maestro-cache.outputs.cache-hit != 'true'
+        if: steps.maestro-cache.outputs.cache-hit != 'true' && steps.maestro-restore.outputs.cache-hit != 'true'
         run: |
           MAESTRO_VERSION=$(jq -r .version detox/maestro/maestro-version.json)
           MAESTRO_COMMIT=$(jq -r .commit detox/maestro/maestro-version.json)
@@ -882,13 +1024,22 @@ jobs:
       # Same SDK cache strategy as e2e-android-template.yml (API 35, workspace cache).
       - name: Cache Android SDK components
         id: android-sdk-cache
+        if: inputs.fork != true
         uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
         with:
           path: .android-sdk-cache
           key: android-sdk-${{ env.E2E_ANDROID_API_LEVEL }}-google-apis-x86_64-v2
 
+      - name: Restore Android SDK components
+        id: android-sdk-restore
+        if: inputs.fork == true
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: .android-sdk-cache
+          key: android-sdk-${{ env.E2E_ANDROID_API_LEVEL }}-google-apis-x86_64-v2
+
       - name: Apply cached Android SDK components
-        if: steps.android-sdk-cache.outputs.cache-hit == 'true'
+        if: steps.android-sdk-cache.outputs.cache-hit == 'true' || steps.android-sdk-restore.outputs.cache-hit == 'true'
         run: |
           API_LEVEL='${{ env.E2E_ANDROID_API_LEVEL }}'
           for component in platform-tools emulator; do
@@ -909,7 +1060,7 @@ jobs:
           fi
 
       - name: Install Android SDK components
-        if: steps.android-sdk-cache.outputs.cache-hit != 'true'
+        if: steps.android-sdk-cache.outputs.cache-hit != 'true' && steps.android-sdk-restore.outputs.cache-hit != 'true'
         env:
           JAVA_HOME: ${{ env.JAVA_HOME_17_X64 }}
         run: |
@@ -935,7 +1086,20 @@ jobs:
           cp -a "${ANDROID_HOME}/system-images/android-${API_LEVEL}" .android-sdk-cache/system-images/
 
       - name: Cache Android Emulator & AVD
+        if: inputs.fork != true
         uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: |
+            detox/.android
+            detox/${{ env.E2E_ANDROID_AVD_NAME }}_api_${{ env.E2E_ANDROID_API_LEVEL }}
+          key: android-emulator-${{ runner.os }}-${{ runner.arch }}-${{ env.E2E_ANDROID_AVD_NAME }}-api-${{ env.E2E_ANDROID_API_LEVEL }}-v3
+          restore-keys: |
+            android-emulator-${{ runner.os }}-${{ runner.arch }}-${{ env.E2E_ANDROID_AVD_NAME }}-api-${{ env.E2E_ANDROID_API_LEVEL }}-
+            android-emulator-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Restore Android Emulator & AVD
+        if: inputs.fork == true
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
         with:
           path: |
             detox/.android

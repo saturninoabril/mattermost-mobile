@@ -613,8 +613,9 @@ jobs:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
 
   # The Maestro lanes report to Test System IO, one flow per lease, and post no commit status: results posts the
-  # lane's status and links the report. They load local actions and scripts from the commit under test, so setup
-  # refuses a Maestro lane for a fork pull request.
+  # lane's status and links the report. A fork's workers take every action, script, setup, seed and dependency list
+  # from this run's commit and keep only its flows and the fixtures they load (e2e-maestro-template-v2.yml,
+  # ci/use-trusted-maestro), and save no caches.
   maestro-ios:
     name: Maestro iOS
     needs: [setup, build-ios, restore-build]
@@ -637,6 +638,7 @@ jobs:
       ios_device_name: ${{ fromJSON(needs.setup.outputs.devices)['maestro-ios'].ios_device_name }}
       ios_device_os_name: ${{ fromJSON(needs.setup.outputs.devices)['maestro-ios'].ios_device_os_name }}
       commit_sha: ${{ needs.setup.outputs.commit-sha }}
+      fork: ${{ needs.setup.outputs.fork == 'true' }}
       pr_number: ${{ inputs.pr_number }}
       artifact_run_id: ${{ needs.setup.outputs.artifact-run-id }}
       e2e_test_stack_account: ${{ needs.setup.outputs.account }}
@@ -669,6 +671,7 @@ jobs:
       android_avd_name: ${{ fromJSON(needs.setup.outputs.devices)['maestro-android'].android_avd_name }}
       android_api_level: ${{ fromJSON(needs.setup.outputs.devices)['maestro-android'].android_api_level }}
       commit_sha: ${{ needs.setup.outputs.commit-sha }}
+      fork: ${{ needs.setup.outputs.fork == 'true' }}
       pr_number: ${{ inputs.pr_number }}
       artifact_run_id: ${{ needs.setup.outputs.artifact-run-id }}
       e2e_test_stack_account: ${{ needs.setup.outputs.account }}

@@ -3,7 +3,7 @@
 #
 #   workflow_run   ci completed. A same-repo run starts only when vars.E2E_TEST_STACK_ENABLED is
 #                  true. Unset, Matterwick's pipeline is unchanged. A fork pull request whose ci
-#                  succeeded starts the Detox lanes. The fork's own ci file is only the trigger.
+#                  succeeded starts every lane. The fork's own ci file is only the trigger.
 #   workflow_dispatch  the same gates, by hand, whether or not the variable is set. A hand run
 #                  dispatches E2E Tests, which posts each lane on its required check
 #                  (e2e-test/detox-ios, e2e-test/detox-android, e2e-test/detox-ipad, e2e-test/maestro-ios,
@@ -12,8 +12,9 @@
 # Gate 1: ci succeeded for this commit. A run whose pull request has since moved on is skipped.
 # Gate 2: a same-repo pull request into main or release-<major>.<minor> whose files match the path
 # list in this workflow, and which has no E2E/Override label. A push to those branches is always run.
-# A fork pull request into those branches runs the Detox lanes after its ci succeeds. The Maestro
-# lanes run the existing template, which is not fork-safe, so a fork never gets them.
+# A fork pull request into those branches runs every lane after its ci succeeds. The Detox and Maestro
+# templates run a fork's control plane (actions, scripts, setup, dependencies) from this workflow's commit
+# and save no caches.
 #
 # Control plane a ci run calls. vars.E2E_TEST_STACK_ACCOUNT is prod or dev, and
 # vars.E2E_TEST_STACK_CHANNEL is v1 or edge. Unset, the run calls the prod account on

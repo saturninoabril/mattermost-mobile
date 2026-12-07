@@ -165,23 +165,6 @@ export async function decide(env: Env, gh: Gh, io: Io): Promise<void> {
         ref = base;
         changedFiles = pull.changed_files == null ? "" : String(pull.changed_files);
     }
-    if (fork) {
-        // The Maestro lanes run the existing template, which is not fork-safe.
-        lanes = lanes
-            .split(",")
-            .filter((lane) => !lane.startsWith("maestro-"))
-            .join(",");
-        if (!lanes)
-            return finish(
-                io,
-                event,
-                dryRun,
-                "refuse",
-                `pull request ${pr} is from a fork, which runs only the Detox lanes`,
-                hand,
-            );
-    }
-
     if (hand) {
         const body = (await gh.json(
             `/repos/${repoPath(repo)}/actions/workflows/ci.yml/runs?head_sha=${sha}&per_page=1`,

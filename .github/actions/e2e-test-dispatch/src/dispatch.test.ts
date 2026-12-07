@@ -81,7 +81,7 @@ test("a hand run with a bad sha is refused and fails the job", async () => {
     assert.deepEqual(out.notices, []);
 });
 
-test("a fork pull request dispatches only the Detox lanes and skips the path filter", async () => {
+test("a fork pull request dispatches every lane and skips the path filter", async () => {
     const out = io();
     const pull = {
         number: 9,
@@ -111,7 +111,7 @@ test("a fork pull request dispatches only the Detox lanes and skips the path fil
     assert.equal(out.outputs.decision, "dispatch");
     assert.equal(out.outputs.pr, "9");
     assert.equal(out.outputs.start, "true");
-    assert.equal(out.outputs.lanes, "detox-ios,detox-ipad,detox-android");
+    assert.equal(out.outputs.lanes, "detox-ios,detox-ipad,detox-android,maestro-ios,maestro-android");
     assert.equal(out.outputs.fork, "true");
     assert.equal(out.outputs.account, "prod");
     assert.equal(out.outputs.channel, "v1");
@@ -149,7 +149,7 @@ test("a ci run calls prod on the v1 channel unless the account and channel input
     assert.match(refused.outputs.reason, /prod or dev/);
 });
 
-test("a hand run of only Maestro lanes for a fork pull request is refused", async () => {
+test("a hand run of only Maestro lanes for a fork pull request dispatches them", async () => {
     const out = io();
     const pull = {
         number: 9,
@@ -158,18 +158,16 @@ test("a hand run of only Maestro lanes for a fork pull request is refused", asyn
         head: { sha: SHA, ref: "fork-branch", repo: { full_name: "someone/mattermost-mobile" } },
         base: { ref: "main" },
     };
-    await assert.rejects(
-        () =>
-            decide(
-                hand({ INPUT_PR: "9", INPUT_LANES: "maestro-ios,maestro-android" }),
-                client({ json: () => pull }),
-                out,
-            ),
-        (e: unknown) => e instanceof Halt && e.code === 1,
-    );
-    assert.equal(out.outputs.decision, "refuse");
-    assert.equal(out.outputs.start, undefined);
-    assert.match(out.outputs.reason, /only the Detox lanes/);
+    const gh = client({
+        json: (path) =>
+            path.includes("/actions/workflows/")
+                ? { workflow_runs: [{ status: "completed", conclusion: "success" }] }
+                : pull,
+    });
+    await decide(hand({ INPUT_PR: "9", INPUT_LANES: "maestro-ios,maestro-android" }), gh, out);
+    assert.equal(out.outputs.decision, "dispatch");
+    assert.equal(out.outputs.lanes, "maestro-ios,maestro-android");
+    assert.equal(out.outputs.fork, "true");
 });
 
 test("E2E/Override skips and asks for the required statuses only when the variable is on", async () => {

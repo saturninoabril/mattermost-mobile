@@ -550,18 +550,10 @@ test("build-start still outputs commit-sha and fork when posting the pending sta
     assert.match(out.errors.join("\n"), /e2e-test\/ios-simulator-build: could not post pending: unavailable/);
 });
 
-test("build-start refuses lanes of another build, a commit outside the pull request and Maestro on a fork", async () => {
+test("build-start refuses lanes of another build, a commit outside the pull request and a ref that is not main", async () => {
     const cases: [Env, Gh, RegExp][] = [
         [buildEnv({ LANES: "detox-android" }), client({}), /not all served by the ios build/],
         [buildEnv(), client({ json: () => pull(), pages: () => [{ sha: OLD }] }), /not a commit of pull request 4/],
-        [
-            buildEnv(),
-            client({
-                json: () => pull({ head: { sha: SHA, ref: "b", repo: { full_name: "someone/fork" } } }),
-                pages: () => [{ sha: SHA }],
-            }),
-            /Maestro lanes do not run a fork/,
-        ],
         [buildEnv({ REF: "feature" }), client({}), /runs only from main/],
     ];
     for (const [env, gh, reason] of cases) {

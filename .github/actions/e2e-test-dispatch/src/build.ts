@@ -614,8 +614,6 @@ export async function buildStart(env: Env, gh: Gh, io: Io): Promise<void> {
             if (!TRUSTED.test(pull.base?.ref ?? "")) refuse(io, `fork pull request ${pr} targets ${pull.base?.ref}`);
             if (pull.state !== "open") refuse(io, `fork pull request ${pr} is ${pull.state}`);
             if (pull.head?.sha !== sha) refuse(io, `fork pull request ${pr} head is ${pull.head?.sha}, not ${sha}`);
-            if (lanes.split(",").some((lane) => lane.startsWith("maestro-")))
-                refuse(io, `fork pull request ${pr}: the Maestro lanes do not run a fork pull request`);
         }
     } else {
         let status = "";

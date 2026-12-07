@@ -629,8 +629,6 @@ async function buildStart(env, gh, io) {
       if (!TRUSTED.test(pull.base?.ref ?? "")) refuse(io, `fork pull request ${pr} targets ${pull.base?.ref}`);
       if (pull.state !== "open") refuse(io, `fork pull request ${pr} is ${pull.state}`);
       if (pull.head?.sha !== sha) refuse(io, `fork pull request ${pr} head is ${pull.head?.sha}, not ${sha}`);
-      if (lanes2.split(",").some((lane) => lane.startsWith("maestro-")))
-        refuse(io, `fork pull request ${pr}: the Maestro lanes do not run a fork pull request`);
     }
   } else {
     let status = "";
@@ -1286,18 +1284,6 @@ async function decide(env, gh, io) {
       );
     ref = base;
     changedFiles = pull.changed_files == null ? "" : String(pull.changed_files);
-  }
-  if (fork) {
-    lanes2 = lanes2.split(",").filter((lane) => !lane.startsWith("maestro-")).join(",");
-    if (!lanes2)
-      return finish(
-        io,
-        event,
-        dryRun,
-        "refuse",
-        `pull request ${pr} is from a fork, which runs only the Detox lanes`,
-        hand
-      );
   }
   if (hand) {
     const body = await gh.json(
